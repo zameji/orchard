@@ -32,8 +32,7 @@ function potential(q: Branch, spec: TreeSpec) {
   if (a === 1) {
     // Classify the original shoot, not a new "terminal" made by cutting.
     const terminal =
-      !q.kids.some((k) => !k.s.fork && k.s.at === 1) &&
-      !(q.s.spent && q.s.head < 0);
+      !q.kids.some((k) => !k.s.fork && k.s.at === 1) && !q.s.spent;
     shoot = yearOneShoot(h, terminal, q.s.fullLen ?? q.s.len);
   }
   return { sp, shoot };

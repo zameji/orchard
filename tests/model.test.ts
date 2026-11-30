@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { exposures, sunDir } from '../src/js/sim/light.js';
 import { Canopy } from '../src/js/sim/model.js';
+import { Tree } from '../src/js/sim/tree.js';
 import { plant, specs } from './helpers.js';
+import type { Branch } from '../src/js/sim/types.js';
 
 describe('Canopy', () => {
   it('does not mutate the tree state', () => {
@@ -45,6 +47,56 @@ describe('Canopy', () => {
     expect(m.avg).toBeGreaterThan(0);
     expect(m.health).toBeGreaterThan(0);
     expect(m.removal).toBe(0);
+  });
+});
+
+describe('year-one terminal classification', () => {
+  // Tart cherry splits the one-year shoot curve: terminal 0.93, lateral
+  // 0.36, two stations at 0.62 and 1.0 along the original increment.
+  const spec = specs.cherryTart;
+
+  function head(t: Tree, q: Branch, at: number) {
+    return new Canopy(t.forkCut(q, at).after, spec).map.get(q.s.id)!;
+  }
+
+  function ageOne(m: Canopy, extended: boolean) {
+    return m.list.find(
+      (b) =>
+        b.age === 1 &&
+        b.s.p !== 0 &&
+        !b.s.dead &&
+        b.s.order > 0 &&
+        b.kids.some((k) => !k.s.fork && k.s.at === 1) === extended,
+    );
+  }
+
+  it('does not let a heading cut promote an extended shoot to terminal', () => {
+    const { t, m } = plant(74129, spec, 4);
+    const q = ageOne(m, true);
+    expect(q).toBeDefined();
+    // Lateral curve: the tip station already belongs to the extension.
+    expect(q!.potential).toBeCloseTo(0.18, 9);
+    // Heading removes the extension; the shoot stays what it was — lateral.
+    expect(head(t, q!, 0.7).potential).toBeCloseTo(0.18, 9);
+  });
+
+  it('keeps heading an unextended shoot on the terminal curve', () => {
+    const { t, m } = plant(74129, spec, 4);
+    const q = ageOne(m, false);
+    expect(q).toBeDefined();
+    expect(q!.potential).toBeCloseTo(0.93, 9);
+    // The cut clips the tip station but does not rewrite the classification.
+    expect(head(t, q!, 0.7).potential).toBeCloseTo(0.465, 9);
+  });
+
+  it('classifies a heading cut the same before and after a save round-trip', () => {
+    const { t, m } = plant(74129, spec, 4);
+    const q = ageOne(m, false);
+    expect(q).toBeDefined();
+    const f = t.forkCut(q!, 0.7);
+    const live = new Canopy(f.after, spec).map.get(q!.s.id)!;
+    const reloaded = new Canopy(Tree.restore(f.after), spec).map.get(q!.s.id)!;
+    expect(reloaded.potential).toBe(live.potential);
   });
 });
 

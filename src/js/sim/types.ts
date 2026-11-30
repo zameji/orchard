@@ -20,7 +20,8 @@ export interface Edge {
   loadKg?: number;
   /** Length of this annual increment before any shortening cuts, metres. */
   fullLen?: number;
-  /** The original apical bud has extended or been removed. */
+  /** The apical bud extended into a tip continuation, or that continuation
+   * was removed. Heading is recorded by `head`, not here. */
   spent?: boolean;
   /** Relative light during induction of this season's crop. */
   setLight?: number;

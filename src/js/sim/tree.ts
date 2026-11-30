@@ -128,10 +128,12 @@ export class Tree implements TreeState {
   /** Rebuild a tree from a snapshot; the state must pass `treeErrors`. */
   static restore(s: TreeState): Tree {
     const copy = cloneState(checked(normalizeTreeState(s)));
-    // Recover consumed tips where they are observable in an old save.
+    // Recover consumed tips where they are observable in an old save:
+    // a living tip child marks its parent. Heading alone does not — `head`
+    // already records it, and inferring spent would rewrite the terminal
+    // classification of a saved heading cut.
     const byId = new Map(copy.edges.map((e) => [e.id, e]));
     for (const e of copy.edges) {
-      if (e.head >= 0) e.spent = true;
       if (e.p && !e.fork && e.at === 1) byId.get(e.p)!.spent = true;
     }
     return Object.assign(new Tree(copy.seed), copy);
@@ -530,7 +532,7 @@ export class Tree implements TreeState {
           ...s,
           fullLen: s.fullLen ?? s.len,
           len: s.len * at,
-          spent: true,
+          spent: s.spent,
           head: this.year,
           load: s.load * at,
           loadKg: s.loadKg === undefined ? undefined : s.loadKg * at,
