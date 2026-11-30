@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { pct, signed } from '../util.js';
-import { caps as allCaps } from '../sim/caps.js';
+import { allCaps } from '../sim/caps.js';
 import { MAX_EDGES } from '../sim/limits.js';
 import { resolve, withForm } from '../sim/spec.js';
 import type { PracticeMode, TrainingSystem, TreeSpec } from '../sim/axes.js';
@@ -249,7 +249,6 @@ export class Studio implements UiHooks {
 
   private plant(c: Config, announce = true) {
     const tree = new Tree(c.seed);
-    tree.base = tree.edges[0].len;
     this.adopt(c, tree, [], c.start);
     for (let i = 1; i < c.start; i++)
       this.tree.advance(new Canopy(this.tree, this.spec), this.spec, this.C);

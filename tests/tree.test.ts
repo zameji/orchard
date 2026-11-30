@@ -30,7 +30,6 @@ describe('growth', () => {
     for (const spec of Object.values(specs))
       for (const seed of [1, 74129, 4294967295]) {
         const t = new Tree(seed);
-        t.base = t.edges[0].len;
         for (let y = 0; y < 8; y++) {
           t.advance(new Canopy(t, spec), spec, caps.medium);
           assertInvariants(t);

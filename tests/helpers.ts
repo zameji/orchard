@@ -27,7 +27,6 @@ export function plant(
   cap: Caps = caps.medium,
 ): { t: Tree; m: Canopy } {
   const t = new Tree(seed);
-  t.base = t.edges[0].len;
   for (let i = 1; i < start; i++) t.advance(new Canopy(t, spec), spec, cap);
   const m = new Canopy(t, spec);
   t.base = m.live;

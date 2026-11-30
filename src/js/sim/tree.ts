@@ -3,7 +3,7 @@ import { DEG, GOLD, TAU, UP, V, clamp } from '../util.js';
 import { mulberry32, noise } from './random.js';
 import { checked, cloneState, normalizeTreeState } from './state.js';
 import { Canopy, modelOf } from './model.js';
-import { MAX_EDGES } from './limits.js';
+import { MAX_EDGES, NO_EVENT } from './limits.js';
 import type { TrainingForm, TreeSpec } from './axes.js';
 import type {
   Branch,
@@ -160,8 +160,8 @@ export class Tree implements TreeState {
       born,
       load: 0,
       dead: false,
-      head: -10,
-      release: -10,
+      head: NO_EVENT,
+      release: NO_EVENT,
     };
     this.edges.push(s);
     return s;
