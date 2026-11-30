@@ -139,8 +139,9 @@ export class TreeMesh {
 
   /** One instanced bud stub per bud, within the whole-tree segment budget. */
   private buildSprouts(m: Model, caps: Caps) {
-    // Main limbs consume one budget slot each; bud stubs share the rest.
-    const budget = caps.max - m.list.length;
+    // Main limbs consume one budget slot each and outrank decorative stubs:
+    // once they fill the tier, sprouts share nothing rather than bust it.
+    const budget = Math.max(0, caps.max - m.list.length);
     outer: for (const q of m.list)
       for (const b of q.buds) {
         if (this.pieces.length >= budget) break outer;
