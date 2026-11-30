@@ -50,3 +50,15 @@
   budget. `headingStructurePenalty` is 0.
 - `partNames[3]` is "Flagged wood removed" — flagged means
   dead/crossing/weak/narrow, not disease.
+
+## Sun slider and exposure (post-patch)
+
+- `sunDir` is a pure trig curve with no elevation floor: its y component
+  (`0.94 sin a`) is exactly 0 at 06:00 and 18:00, and `exposures` returns
+  all zeros once `s.y <= 1e-8`. The slider ends reading 0% direct light is
+  deliberate — the patch's review table calls light reported below the
+  horizon a defect and asks to "handle overhead/night explicitly"; main
+  floored elevation at 0.075 instead, so its dawn/dusk never went dark.
+- Per-edge `q.light` never sees the slider hour: `Canopy` averages
+  `seasonSuns` (08:30 / 12:00 / 15:30), all well above the horizon, so
+  the 0.075 floor in the model holds at every slider position.
