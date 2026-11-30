@@ -340,12 +340,9 @@ export class Studio implements UiHooks {
   confirmCut() {
     if (!this.selected) return;
     const c = this.selected;
-    this.undoLog.push({
-      removed: this.tree.removed,
-      originals: c.originals,
-      lost: c.lost,
-    });
+    const removed = this.tree.removed;
     this.tree.applyCut(c);
+    this.undoLog.push({ removed, originals: c.originals, lost: c.lost });
     this.m = c.model;
     this.selected = null;
     this.ui.hidePreview();
