@@ -289,19 +289,15 @@ export class Studio implements UiHooks {
       );
       return;
     }
+    const c = this.planCut(q, at);
+    if (!c) return;
     this.ui.closeTab();
-    const c = new CutPlanner(this.tree, this.spec).plan(q, at);
-    c.grade = new Grader(this.tree, this.spec, this.practice).assess(
-      q,
-      c,
-      this.m,
-    );
     this.selected = c;
     this.treeMesh.paintWood(this.selected);
     this.redrawMarkers();
     this.ui.showPreview({
       title: at ? 'Heading · shorten shoot' : 'Thinning · branch collar',
-      score: c.grade.score + '/100 cut',
+      score: c.grade!.score + '/100 cut',
       why:
         (reason
           ? reason + ' '
@@ -312,6 +308,25 @@ export class Studio implements UiHooks {
       parts: this.formatParts(c.grade!.pts),
     });
     this.stage.viewport();
+  }
+
+  /**
+   * Plan and grade a cut; surface forkCut/assess refusals (protected stem,
+   * deadwood heading, stub too short) as a notice instead of a console error.
+   */
+  private planCut(q: Branch, at: number): CutPlan | null {
+    try {
+      const c = new CutPlanner(this.tree, this.spec).plan(q, at);
+      c.grade = new Grader(this.tree, this.spec, this.practice).assess(
+        q,
+        c,
+        this.m,
+      );
+      return c;
+    } catch (err) {
+      this.ui.notice(err instanceof Error ? err.message : String(err));
+      return null;
+    }
   }
 
   cancelCut() {
