@@ -16,7 +16,7 @@ describe('Tree', () => {
     expect(e.born).toBe(1);
     expect(e.len).toBeGreaterThan(0.6);
     expect(e.len).toBeLessThan(0.75);
-    assertInvariants(t, caps.medium);
+    assertInvariants(t);
   });
 
   it('is seed-deterministic', () => {
@@ -33,7 +33,7 @@ describe('growth', () => {
         t.base = t.edges[0].len;
         for (let y = 0; y < 8; y++) {
           t.advance(new Canopy(t, spec), spec, caps.medium);
-          assertInvariants(t, caps.medium);
+          assertInvariants(t);
         }
       }
   });
@@ -58,7 +58,7 @@ describe('growth', () => {
     growYears(a.t, specs.appleSpur, 7, caps.low);
     growYears(b.t, specs.appleSpur, 7, caps.ultra);
     expect(JSON.stringify(a.t.edges)).toBe(JSON.stringify(b.t.edges));
-    assertInvariants(a.t, caps.ultra);
+    assertInvariants(a.t);
   });
 
   it('matches golden metrics for the default planting card', () => {
@@ -125,7 +125,7 @@ describe('stress and regrowth', () => {
     expect(
       t.edges.filter((e) => e.role === 'sprout' && e.born === t.year),
     ).not.toHaveLength(0);
-    assertInvariants(t, caps.medium);
+    assertInvariants(t);
     expect(m.list.length).toBeGreaterThan(0);
   });
 });

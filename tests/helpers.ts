@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import { caps } from '../src/js/sim/caps.js';
+import { MAX_EDGES } from '../src/js/sim/limits.js';
 import { Canopy } from '../src/js/sim/model.js';
 import { resolve } from '../src/js/sim/spec.js';
 import { Tree } from '../src/js/sim/tree.js';
@@ -47,7 +48,8 @@ export function growYears(
   return m;
 }
 
-export function assertInvariants(t: TreeState, cap: Caps) {
+/** Growth bound from sim limits — display caps tier rendering, not growth. */
+export function assertInvariants(t: TreeState) {
   const ids = new Set<number>();
   for (const s of t.edges) {
     expect(t.edges.indexOf(s)).toBeLessThanOrEqual(t.edges.length);
@@ -59,5 +61,5 @@ export function assertInvariants(t: TreeState, cap: Caps) {
     expect(s.at).toBeLessThanOrEqual(1);
     ids.add(s.id);
   }
-  expect(t.edges.length).toBeLessThanOrEqual(cap.max);
+  expect(t.edges.length).toBeLessThanOrEqual(MAX_EDGES);
 }

@@ -55,6 +55,6 @@ Everything is plain data + derived model + display, in that order. Keep the laye
 - `new Canopy(t, spec)` is the only way to compute the derived model; cut previews must go through `CutPlanner.plan` + `Canopy`, never mutate a `Tree` in place.
 - Species/habit/cultivar/form ids never branch in consumers; behavior differences go through `TreeSpec` traits so new registry rows need no consumer edits.
 - The sim layer (`src/js/sim/`) stays headless: no DOM, no renderer or scene objects. `three` appears there only as vector math (`Vector3` types, `V`/`UP` helpers), never as display code.
-- Segment count is budgeted (`C.max`); new instanced geometry must respect the `caps` tiers.
+- Growth is bounded by `sim/limits.ts` (`MAX_EDGES`), independent of display quality; render budgets are tiered by `caps` (`C.max`), and new instanced geometry must respect those tiers.
 - `dist/` is build output only and never committed; `npm run build` is the only way to produce it.
 - The characterization goldens in `tests/` are the behavior oracle; changing sim behavior must move goldens deliberately, never accidentally.
