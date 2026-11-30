@@ -105,7 +105,7 @@ export const habitList: Habit[] = [
     spurStationsPerM: 7,
     shootOne: { kind: 'short', limit: 0.35, short: 0.46, long: 0.08 },
     shootStations: { kind: 'const', n: 1 },
-    shootPlacement: { kind: 'tip' },
+    shootPlacement: { kind: 'firstAt', at: 0.23 },
     floralShare: 0.13,
     stress: easyStress,
     youngHeadingPenalty: 0,

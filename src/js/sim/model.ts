@@ -1,5 +1,6 @@
 import { DEG, TAU, V, clamp } from '../util.js';
 import { exposures, seasonSuns } from './light.js';
+import { checked, cloneState } from './state.js';
 import { noise } from './random.js';
 import type { Habit, TreeSpec } from './axes.js';
 import type { Branch, Model, TreeState } from './types.js';
@@ -29,8 +30,11 @@ function potential(q: Branch, spec: TreeSpec) {
     : 0;
   let shoot = 0;
   if (a === 1) {
-    const terminal = !q.kids.some((k) => k.s.at > 0.955);
-    shoot = yearOneShoot(h, terminal, q.s.len);
+    // Classify the original shoot, not a new "terminal" made by cutting.
+    const terminal =
+      !q.kids.some((k) => !k.s.fork && k.s.at === 1) &&
+      !(q.s.spent && q.s.head < 0);
+    shoot = yearOneShoot(h, terminal, q.s.fullLen ?? q.s.len);
   }
   return { sp, shoot };
 }
@@ -55,29 +59,47 @@ function crop(q: Branch, t: TreeState, spec: TreeSpec) {
   q.fruits = [];
   q.diameter = 0;
   const f = potential(q, spec);
-  q.potential = f.sp + f.shoot;
-  if (!q.potential) return;
+  q.potential = 0;
+  if (!f.sp && !f.shoot) return;
   const h = spec.habit,
     spRec = spec.species;
   const ripe = t.year >= spRec.bearingYear;
-  // Spur locations depend on identity, not the order of other branches.
+  const full = q.s.fullLen ?? q.s.len,
+    retained = q.s.len / full;
   const stations = f.sp
-    ? Math.max(2, Math.min(7, Math.round(q.s.len * h.spurStationsPerM)))
-    : shootStations(h, q.s.len);
+    ? Math.max(2, Math.min(7, Math.round(full * h.spurStationsPerM)))
+    : shootStations(h, full);
   for (let k = 0; k < stations; k++) {
+    // Stable physical site; independent annual fruit-set draw.
     const r = (j: number) => noise(t.seed, q.s.id, 100 + k * 19 + j);
-    const at = f.sp
+    const raw = f.sp
       ? 0.14 + (0.73 * (k + 0.27 + 0.42 * r(0))) / stations
       : shootAt(h, k, stations);
-    const az = TAU * r(1),
-      ex = clamp(q.light + (r(2) - 0.5) * 0.12);
+    if (raw > retained || (q.s.head >= 0 && raw >= retained)) continue;
+    if (
+      !f.sp &&
+      raw === 1 &&
+      (q.s.spent ||
+        q.s.head >= 0 ||
+        q.kids.some((c) => !c.s.fork && c.s.at === 1))
+    )
+      continue;
+    const at = raw / retained,
+      az = TAU * r(1);
+    const ex = clamp((q.s.setLight ?? q.light) + (r(2) - 0.5) * 0.12);
+    q.potential += (f.sp || f.shoot) / stations;
     if (f.sp && r(3) < Math.min(1, f.sp + 0.13))
       q.buds.push({ at, az, len: 0.025 + 0.035 * r(4) });
     const limit =
       Math.max(f.sp, f.shoot) *
       clamp((ex - 0.17) / 0.64) *
       (0.97 - t.stress * 0.64);
-    if (!ripe || ex < 0.24 || r(5) > limit) continue;
+    if (
+      !ripe ||
+      ex < 0.24 ||
+      noise(t.seed ^ Math.imul(t.year, 16777619), q.s.id, k) >= limit
+    )
+      continue;
     const clusters = spRec.fruitClusters;
     const count = clusters
       ? clusters.base + Math.floor(r(6) * clusters.span)
@@ -103,55 +125,62 @@ function crop(q: Branch, t: TreeState, spec: TreeSpec) {
   }
 }
 
+/** Squared closest distance, finite segments; handles parallel directions. */
+function distance2(q: Branch, j: Branch) {
+  const w = q.a.clone().sub(j.a),
+    dot = q.dir.dot(j.dir);
+  const u = q.dir.dot(w),
+    v = j.dir.dot(w),
+    den = 1 - dot * dot;
+  let t = den > 1e-10 ? clamp((dot * v - u) / den, 0, q.s.len) : 0;
+  const s = clamp(v + dot * t, 0, j.s.len);
+  t = clamp(dot * s - u, 0, q.s.len);
+  return w.addScaledVector(q.dir, t).addScaledVector(j.dir, -s).lengthSq();
+}
+
 function findCrossings(list: Branch[]) {
-  // Test non-adjacent centerlines in local buckets; exclude unions and
-  // samples close to endpoints to avoid flagging legitimate scaffolds.
-  const bins = new Map<string, Branch[]>(),
-    cell = 0.32;
-  const hash = (x: number, y: number, z: number) => `${x}/${y}/${z}`;
-  for (const q of list) {
-    const p = q.mid,
-      x = Math.floor(p.x / cell),
-      y = Math.floor(p.y / cell),
-      z = Math.floor(p.z / cell);
-    if (q.s.order)
-      for (let a = -1; a <= 1 && !q.cross; a++)
-        for (let b = -1; b <= 1 && !q.cross; b++)
-          for (let c = -1; c <= 1 && !q.cross; c++) {
-            const bin = bins.get(hash(x + a, y + b, z + c));
-            if (!bin) continue;
-            for (const j of bin) {
-              if (
-                j === q.par ||
-                j.par === q.par ||
-                j === q.par?.par ||
-                Math.abs(q.dir.dot(j.dir)) > 0.92
-              )
-                continue;
-              const offset = V().subVectors(q.a, j.a),
-                dot = q.dir.dot(j.dir),
-                u = q.dir.dot(offset),
-                v = j.dir.dot(offset);
-              const t = clamp((dot * v - u) / (1 - dot * dot), 0, q.s.len),
-                s = clamp(v + dot * t, 0, j.s.len);
-              if (t < 0.1 * q.s.len || s < 0.1 * j.s.len) continue;
-              if (
-                offset
-                  .addScaledVector(q.dir, t)
-                  .addScaledVector(j.dir, -s)
-                  .length() <
-                0.035 + q.r + j.r
-              ) {
-                q.cross = true;
-                break;
-              }
-            }
-          }
-    const k = hash(x, y, z);
-    if (!bins.has(k)) bins.set(k, []);
-    const bin = bins.get(k)!;
-    if (bin.length < 20) bin.push(q);
+  const boxes = list
+    .map((q) => {
+      const r = q.r + 0.008;
+      return {
+        q,
+        x: Math.min(q.a.x, q.b.x) - r,
+        X: Math.max(q.a.x, q.b.x) + r,
+        y: Math.min(q.a.y, q.b.y) - r,
+        Y: Math.max(q.a.y, q.b.y) + r,
+        z: Math.min(q.a.z, q.b.z) - r,
+        Z: Math.max(q.a.z, q.b.z) + r,
+      };
+    })
+    .sort((a, b) => a.x - b.x);
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i],
+      q = a.q;
+    for (let k = i + 1; k < boxes.length && boxes[k].x <= a.X; k++) {
+      const b = boxes[k],
+        j = b.q;
+      if (
+        a.Y < b.y ||
+        b.Y < a.y ||
+        a.Z < b.z ||
+        b.Z < a.z ||
+        q.par === j ||
+        j.par === q
+      )
+        continue;
+      const gap = 0.016 + q.r + j.r;
+      // Don't diagnose the shared base of two buds as a crossing.
+      if (q.par === j.par && q.a.distanceToSquared(j.a) < gap * gap) continue;
+      if (distance2(q, j) < gap * gap) q.cross = j.cross = true;
+    }
   }
+}
+
+const owner = new WeakMap<Branch, Canopy>();
+export function modelOf(q: Branch) {
+  const m = owner.get(q);
+  if (!m) throw new Error('select a branch from a derived canopy');
+  return m;
 }
 
 /**
@@ -174,7 +203,12 @@ export class Canopy implements Model {
   productive: number;
   removal: number;
 
+  readonly stamp: string;
+  readonly spec: TreeSpec;
   constructor(t: TreeState, spec: TreeSpec) {
+    t = cloneState(checked(t));
+    this.stamp = JSON.stringify(t);
+    this.spec = spec;
     const list: Branch[] = [],
       map = new Map<number, Branch>();
     for (const s of t.edges) {
@@ -187,7 +221,11 @@ export class Canopy implements Model {
         age: t.year - s.born,
         rest: V(...s.d),
         pipe: 0,
-        burden: s.load || 0,
+        burden:
+          s.loadKg ??
+          ((s.load * Math.PI) / 6) *
+            (spec.habit.fruitDiameter ?? spec.species.fruitDiameter) ** 3 *
+            spec.species.fruitDensity,
         cross: false,
         r: 0,
         a: V(),
@@ -210,6 +248,7 @@ export class Canopy implements Model {
         subFruit: 0,
         subCount: 0,
       };
+      owner.set(q, this);
       list.push(q);
       map.set(s.id, q);
       if (par) par.kids.push(q);
@@ -228,6 +267,10 @@ export class Canopy implements Model {
     }
     let height = 0,
       spread = 0;
+    let xmin = 0,
+      xmax = 0,
+      zmin = 0,
+      zmax = 0;
     for (const q of list) {
       q.a = q.par ? q.par.a.clone().lerp(q.par.b, q.s.at) : V();
       q.dir = q.rest.clone();
@@ -235,7 +278,7 @@ export class Canopy implements Model {
         q.dir.addScaledVector(V().subVectors(q.par.dir, q.par.rest), 0.57);
       const arm = Math.sqrt(Math.max(0.015, 1 - q.rest.y * q.rest.y));
       const force =
-        (0.04 + 0.135 * Math.log1p(q.burden)) *
+        (0.04 + 0.135 * Math.log1p(q.burden / 0.18)) *
         spec.cultivar.sag *
         arm *
         clamp(0.019 / q.r, 0.14, 1.6) *
@@ -245,13 +288,24 @@ export class Canopy implements Model {
       q.b = q.a.clone().addScaledVector(q.dir, q.s.len);
       q.mid = q.a.clone().lerp(q.b, 0.56);
       height = Math.max(height, q.b.y);
-      spread = Math.max(spread, 2 * Math.hypot(q.b.x, q.b.z));
-      q.angle = q.par ? Math.acos(clamp(q.dir.dot(q.par.dir), -1, 1)) / DEG : 0;
+      xmin = Math.min(xmin, q.b.x);
+      xmax = Math.max(xmax, q.b.x);
+      zmin = Math.min(zmin, q.b.z);
+      zmax = Math.max(zmax, q.b.z);
+      q.angle = q.par
+        ? Math.acos(clamp(q.rest.dot(q.par.rest), -1, 1)) / DEG
+        : 0;
       const rad = Math.hypot(q.mid.x, q.mid.z);
       q.inward =
         rad > 0.24 && q.dir.x * q.mid.x + q.dir.z * q.mid.z < -0.19 * rad;
       q.narrow = q.s.fork && q.angle < 30;
+    }
+    spread = Math.max(xmax - xmin, zmax - zmin);
+    for (const q of list) {
+      const rad = Math.hypot(q.mid.x, q.mid.z);
       q.rival =
+        !q.s.dead &&
+        !(spec.form.openCenter && q.s.role === 'scaffold') &&
         q.s.order > 0 &&
         q.dir.y > 0.92 &&
         q.s.len > 0.29 &&
@@ -269,7 +323,7 @@ export class Canopy implements Model {
       productive = 0,
       goodZones = 0,
       zones = 0,
-      headings = 0;
+      structureWeight = 0;
     for (const q of list) {
       q.light = (lights[0][q.i] + 1.3 * lights[1][q.i] + lights[2][q.i]) / 3.3;
       crop(q, t, spec);
@@ -281,13 +335,15 @@ export class Canopy implements Model {
       q.down = q.dir.y < -0.17;
       q.bad = q.s.dead || q.weak || q.down || q.cross || q.inward;
       const w = q.s.len * (q.s.order ? 1 : 0.42);
-      lightWeight += w;
-      lightSum += w * q.light;
+      structureWeight += w;
+      if (!q.s.dead) {
+        lightWeight += w;
+        lightSum += w * q.light;
+      }
       live += q.s.dead ? 0 : q.s.len;
       const flaws =
         (q.bad ? 0.87 : 0) + (q.narrow ? 0.48 : 0) + (q.rival ? 0.5 : 0);
       defect += w * Math.min(1.5, flaws);
-      if (q.s.head >= t.year - 1) headings += w;
       if (q.potential) {
         zones += q.potential;
         goodZones += q.potential * q.light;
@@ -306,9 +362,11 @@ export class Canopy implements Model {
     const avg = lightSum / Math.max(0.01, lightWeight),
       health = zones ? goodZones / zones : avg;
     const removal = t.removed / Math.max(0.01, t.base),
-      struct = clamp(1 - (2 * defect) / Math.max(0.01, lightWeight));
+      struct = clamp(1 - (2 * defect) / Math.max(0.01, structureWeight));
     const cropIndex =
-      t.year < 3 ? 0.7 : clamp(productive / Math.max(1, live * 1.1));
+      t.year < spec.species.bearingYear
+        ? 0.7
+        : clamp(productive / Math.max(1, live * 1.1));
     const score = Math.round(
       clamp(
         17 +
@@ -316,8 +374,7 @@ export class Canopy implements Model {
           23 * struct +
           18 * health +
           10 * cropIndex -
-          115 * Math.max(0, removal - spec.species.budget) -
-          (24 * headings) / lightWeight,
+          115 * Math.max(0, removal - spec.species.budget),
         0,
         100,
       ),

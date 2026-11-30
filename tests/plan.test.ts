@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Canopy } from '../src/js/sim/model.js';
 import { CutPlanner, Grader } from '../src/js/sim/plan.js';
 import { withForm } from '../src/js/sim/spec.js';
 import type { Edge } from '../src/js/sim/types.js';
@@ -17,7 +18,7 @@ describe('CutPlanner', () => {
 
   it('removes exactly the subtree on a thinning cut', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
-    const q = m.list.find((x) => x.kids.length > 0)!;
+    const q = m.list.find((x) => x.par && x.kids.length > 0)!;
     const subtree = new Set<number>();
     const stack = [q];
     while (stack.length) {
@@ -50,7 +51,7 @@ describe('CutPlanner', () => {
 
   it('supports exact undo through its recorded originals', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
-    const q = m.list.find((x) => x.kids.length > 0)!;
+    const q = m.list.find((x) => x.par && x.kids.length > 0)!;
     const before = JSON.stringify(t.edges);
     const plan = new CutPlanner(t, specs.appleSpur).plan(q, 0);
     const map = new Map(plan.originals.map((s) => [s.id, s] as [number, Edge]));
@@ -65,7 +66,7 @@ describe('CutPlanner', () => {
 describe('Grader', () => {
   it('grades within fixed bounds', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
-    const q = m.list.find((x) => x.kids.length > 0)!;
+    const q = m.list.find((x) => x.par && x.kids.length > 0)!;
     const plan = new CutPlanner(t, specs.appleSpur).plan(q, 0);
     const grade = new Grader(t, specs.appleSpur, 'normal').assess(q, plan, m);
     expect(grade.pts).toHaveLength(4);
@@ -77,31 +78,50 @@ describe('Grader', () => {
 
   it('penalizes cutting the leader in a leader-trained system', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
-    const leader = m.list.find((x) => x.s.role === 'leader' && x.kids.length)!;
+    const leader = m.list.find(
+      (x) => x.par && x.s.role === 'leader' && x.kids.length,
+    )!;
     const plan = new CutPlanner(t, specs.appleSpur).plan(leader, 0);
     const grade = new Grader(t, specs.appleSpur, 'normal').assess(
       leader,
       plan,
       m,
     );
-    const vaseGrade = new Grader(
-      t,
-      withForm(specs.appleSpur, 'vase'),
-      'normal',
-    ).assess(leader, plan, m);
+    // The same branch graded against a vase canopy of the same tree:
+    // assess() only grades a preview derived from its own spec.
+    const vaseSpec = withForm(specs.appleSpur, 'vase');
+    const mv = new Canopy(t, vaseSpec);
+    const qv = mv.map.get(leader.s.id)!;
+    const vasePlan = new CutPlanner(t, vaseSpec).plan(qv, 0);
+    const vaseGrade = new Grader(t, vaseSpec, 'normal').assess(
+      qv,
+      vasePlan,
+      mv,
+    );
     expect(grade.pts[1]).toBe(vaseGrade.pts[1] - 18);
-    expect(grade.pts[1]).toBe(-15);
+    expect(grade.pts[1]).toBe(-18);
   });
 
-  it('exempts renovation from the leader-cut penalty', () => {
+  it('stages renovation cost in balance, not structure', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
-    const leader = m.list.find((x) => x.s.role === 'leader' && x.kids.length)!;
+    const leader = m.list.find(
+      (x) => x.par && x.s.role === 'leader' && x.kids.length,
+    )!;
     const plan = new CutPlanner(t, specs.appleSpur).plan(leader, 0);
+    expect(plan.model.removal).toBeGreaterThan(specs.appleSpur.species.budget);
+    const normal = new Grader(t, specs.appleSpur, 'normal').assess(
+      leader,
+      plan,
+      m,
+    );
     const renovate = new Grader(t, specs.appleSpur, 'renovate').assess(
       leader,
       plan,
       m,
     );
-    expect(renovate.pts[1]).toBe(3);
+    // The leader-cut penalty stands in every practice; renovation adds its
+    // over-budget staging cost on the balance part instead.
+    expect(renovate.pts[1]).toBe(normal.pts[1]);
+    expect(renovate.pts[2]).toBe(normal.pts[2] - 4);
   });
 });

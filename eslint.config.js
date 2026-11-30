@@ -13,6 +13,10 @@ export default tseslint.config(
     },
     rules: {
       complexity: ['warn', 10],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
     },
   },
   {

@@ -14,7 +14,16 @@ export interface Edge {
   order: number;
   fork: boolean;
   born: number;
+  /** Previous season's fruit count (legacy display field). */
   load: number;
+  /** Previous crop mass, kg, for lagged bending and growth competition. */
+  loadKg?: number;
+  /** Length of this annual increment before any shortening cuts, metres. */
+  fullLen?: number;
+  /** The original apical bud has extended or been removed. */
+  spent?: boolean;
+  /** Relative light during induction of this season's crop. */
+  setLight?: number;
   dead: boolean;
   head: number;
   release: number;
