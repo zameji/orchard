@@ -341,7 +341,15 @@ export class Studio implements UiHooks {
     if (!this.selected) return;
     const c = this.selected;
     const removed = this.tree.removed;
-    this.tree.applyCut(c);
+    try {
+      this.tree.applyCut(c);
+    } catch (err) {
+      // The preview no longer matches the tree; drop it and say why,
+      // like planCut does, instead of letting the throw reach the console.
+      this.cancelCut();
+      this.ui.notice(err instanceof Error ? err.message : String(err));
+      return;
+    }
     this.undoLog.push({ removed, originals: c.originals, lost: c.lost });
     this.m = c.model;
     this.selected = null;
@@ -358,7 +366,16 @@ export class Studio implements UiHooks {
   undoCut() {
     if (!this.undoLog.length) return;
     this.cancelCut();
-    this.tree.undo(this.undoLog.pop()!);
+    // Peek before the call: a rejected entry has to stay in the log, or
+    // one failure would drain every later undo the same silent way.
+    const entry = this.undoLog[this.undoLog.length - 1];
+    try {
+      this.tree.undo(entry);
+    } catch (err) {
+      this.ui.notice(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    this.undoLog.pop();
     this.m = new Canopy(this.tree, this.spec);
     this.refresh();
     this.ui.notice(
