@@ -90,6 +90,37 @@ describe('encode/decode', () => {
     expect(sessionErrors(out!)).toEqual([]);
   });
 
+  it('revives a legacy save whose rooted stem died after its last rollover', () => {
+    // Main's mortality had no rooted-stem guard, and a dead stem was the
+    // only edge left once every child had been thinned. The year after the
+    // death the ledger rolled to base 0.
+    const s: Session = { ...session(), undoLog: [] };
+    const root = s.tree.edges[0];
+    s.tree.edges = [{ ...root, dead: true }];
+    s.tree.base = 0;
+    s.tree.removed = 0;
+    const out = decodeSession(encodeSession(s));
+    expect(out).not.toBeNull();
+    expect(out!.tree.edges[0].dead).toBe(false);
+    expect(out!.tree.base).toBe(root.len);
+    expect(sessionErrors(out!)).toEqual([]);
+  });
+
+  it('keeps a dead-root save whose ledger still balances', () => {
+    // Died in the same year as its last rollover: base still holds the
+    // stem length, so the revival must not invent a new ledger.
+    const s: Session = { ...session(), undoLog: [] };
+    const root = s.tree.edges[0];
+    s.tree.edges = [{ ...root, dead: true }];
+    s.tree.base = root.len;
+    s.tree.removed = 0;
+    const out = decodeSession(encodeSession(s));
+    expect(out).not.toBeNull();
+    expect(out!.tree.edges[0].dead).toBe(false);
+    expect(out!.tree.base).toBe(root.len);
+    expect(sessionErrors(out!)).toEqual([]);
+  });
+
   it('rejects unregistered config axes and fields', () => {
     const a = session();
     (a.config as { species: string }).species = 'plum';

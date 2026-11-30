@@ -33,6 +33,12 @@
   a year-1 whip saved with `base 1` gets `base = edges[0].len`. The lift
   must run at the decode boundary — a validator that rejects the old shape
   makes a migration inside `Tree.restore` unreachable.
+- Pre-patch mortality had no rooted-stem guard, so a legacy save can carry
+  a dead stem: dying required a childless branch, so a dead root is always
+  the single remaining edge (dead trees grow no children). The lift revives
+  it and sets `base = removed + edge.len` — the only value validation
+  accepts, equal to the recorded base except after the death-year rollover
+  collapsed it to 0.
 - Registry lookups keyed by decoded ids must use `Object.hasOwn`:
   `forms['constructor']` and `caps['__proto__']` are truthy prototype values.
 - In `edgeErrors`, the edge's id must join `seen` only _after_ its `p` check,

@@ -27,19 +27,33 @@ export function cloneState(t: TreeState): TreeState {
 
 /**
  * Lift known legacy shapes before validation: the pre-patch constructor
- * left `base` at 1 metre for an uncut first-year whip.
+ * left `base` at 1 metre for an uncut first-year whip, and pre-patch
+ * mortality (no rooted-stem guard) could kill the last remaining edge.
  */
 export function normalizeTreeState(t: TreeState): TreeState {
+  let out = t;
   if (
-    t?.year === 1 &&
-    t.base === 1 &&
-    t.removed === 0 &&
-    Array.isArray(t.edges) &&
-    t.edges.length === 1 &&
-    t.edges[0]
+    out?.year === 1 &&
+    out.base === 1 &&
+    out.removed === 0 &&
+    Array.isArray(out.edges) &&
+    out.edges.length === 1 &&
+    out.edges[0]
   )
-    return { ...t, base: t.edges[0].len };
-  return t;
+    out = { ...out, base: out.edges[0].len };
+  // A dead root implies a single edge: mortality required a childless
+  // branch, and a dead tree grows no children. Revive the stem and
+  // re-anchor the base ledger — after the death-year rollover `base`
+  // had collapsed to zero, which validation rejects outright.
+  if (
+    Array.isArray(out.edges) &&
+    out.edges.length === 1 &&
+    out.edges[0]?.dead === true
+  ) {
+    const e = out.edges[0];
+    out = { ...out, edges: [{ ...e, dead: false }], base: out.removed + e.len };
+  }
+  return out;
 }
 
 export function edgeErrors(
