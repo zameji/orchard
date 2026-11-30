@@ -55,3 +55,13 @@
 
 - All display randomness stays `noise(seed, edgeId, channel)` — a running RNG
   would move bud sites between preview, undo and redraw.
+
+## Quality tiers
+
+- `caps.max` has exactly one consumer: bud-stub instances
+  (`TreeMesh.buildSprouts`). Main limbs take one slot each and outrank
+  decorative stubs — once they fill the tier, stubs share nothing
+  (`Math.max(0, caps.max - m.list.length)`; a negative budget must never
+  reach consumers). The wood loft is never tier-counted: every chain
+  builds, at `caps.sides`. Leaves use `caps.clusters`, foliage density
+  `caps.density`.
