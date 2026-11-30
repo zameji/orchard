@@ -125,7 +125,7 @@ function crop(q: Branch, t: TreeState, spec: TreeSpec) {
 }
 
 /** Squared closest distance, finite segments; handles parallel directions. */
-function distance2(q: Branch, j: Branch) {
+export function distance2(q: Branch, j: Branch) {
   const w = q.a.clone().sub(j.a),
     dot = q.dir.dot(j.dir);
   const u = q.dir.dot(w),
@@ -138,40 +138,75 @@ function distance2(q: Branch, j: Branch) {
 }
 
 function findCrossings(list: Branch[]) {
-  const boxes = list
-    .map((q) => {
-      const r = q.r + 0.008;
-      return {
-        q,
-        x: Math.min(q.a.x, q.b.x) - r,
-        X: Math.max(q.a.x, q.b.x) + r,
-        y: Math.min(q.a.y, q.b.y) - r,
-        Y: Math.max(q.a.y, q.b.y) + r,
-        z: Math.min(q.a.z, q.b.z) - r,
-        Z: Math.max(q.a.z, q.b.z) + r,
-      };
-    })
-    .sort((a, b) => a.x - b.x);
+  // Padded boxes go into every 1 m cell they span: overlapping boxes always
+  // share a cell, so the query loop below sees exactly the pairs an O(n²)
+  // scan would, without the full-scan cost at MAX_EDGES.
+  const CELL = 1;
+  const lo = (v: number) => Math.floor(v / CELL);
+  const hash = (x: number, y: number, z: number) =>
+    (Math.imul(x, 73856093) ^
+      Math.imul(y, 19349663) ^
+      Math.imul(z, 83492791)) >>>
+    0;
+  const boxes = list.map((q) => {
+    const r = q.r + 0.008;
+    return {
+      q,
+      x: Math.min(q.a.x, q.b.x) - r,
+      X: Math.max(q.a.x, q.b.x) + r,
+      y: Math.min(q.a.y, q.b.y) - r,
+      Y: Math.max(q.a.y, q.b.y) + r,
+      z: Math.min(q.a.z, q.b.z) - r,
+      Z: Math.max(q.a.z, q.b.z) + r,
+    };
+  });
+  const buckets = new Map<number, number[]>();
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    for (let x = lo(b.x); x <= lo(b.X); x++)
+      for (let y = lo(b.y); y <= lo(b.Y); y++)
+        for (let z = lo(b.z); z <= lo(b.Z); z++) {
+          const key = hash(x, y, z),
+            hit = buckets.get(key);
+          if (hit) hit.push(i);
+          else buckets.set(key, [i]);
+        }
+  }
+  // Stamps keep each pair to one test when its cells are visited again.
+  const stamp = new Int32Array(boxes.length);
   for (let i = 0; i < boxes.length; i++) {
     const a = boxes[i],
       q = a.q;
-    for (let k = i + 1; k < boxes.length && boxes[k].x <= a.X; k++) {
-      const b = boxes[k],
-        j = b.q;
-      if (
-        a.Y < b.y ||
-        b.Y < a.y ||
-        a.Z < b.z ||
-        b.Z < a.z ||
-        q.par === j ||
-        j.par === q
-      )
-        continue;
-      const gap = 0.016 + q.r + j.r;
-      // Don't diagnose the shared base of two buds as a crossing.
-      if (q.par === j.par && q.a.distanceToSquared(j.a) < gap * gap) continue;
-      if (distance2(q, j) < gap * gap) q.cross = j.cross = true;
-    }
+    for (let x = lo(a.x); x <= lo(a.X); x++)
+      for (let y = lo(a.y); y <= lo(a.Y); y++)
+        for (let z = lo(a.z); z <= lo(a.Z); z++) {
+          const hit = buckets.get(hash(x, y, z));
+          if (!hit) continue;
+          for (const k of hit) {
+            if (k <= i || stamp[k] === i + 1) continue;
+            stamp[k] = i + 1;
+            const b = boxes[k],
+              j = b.q;
+            // Hash collisions land non-overlapping boxes here; recheck all
+            // three axes before the exclusions and the contact test.
+            if (
+              a.X < b.x ||
+              b.X < a.x ||
+              a.Y < b.y ||
+              b.Y < a.y ||
+              a.Z < b.z ||
+              b.Z < a.z ||
+              q.par === j ||
+              j.par === q
+            )
+              continue;
+            const gap = 0.016 + q.r + j.r;
+            // Don't diagnose the shared base of two buds as a crossing.
+            if (q.par === j.par && q.a.distanceToSquared(j.a) < gap * gap)
+              continue;
+            if (distance2(q, j) < gap * gap) q.cross = j.cross = true;
+          }
+        }
   }
 }
 

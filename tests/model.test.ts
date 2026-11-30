@@ -1,9 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import { exposures, sunDir } from '../src/js/sim/light.js';
-import { Canopy } from '../src/js/sim/model.js';
+import { Canopy, distance2 } from '../src/js/sim/model.js';
 import { Tree } from '../src/js/sim/tree.js';
 import { plant, specs } from './helpers.js';
 import type { Branch } from '../src/js/sim/types.js';
+
+/**
+ * Full O(n²) reference for the crossing rules: padded box overlap, the
+ * parent/close-base exclusions, then the segment-gap contact test. The
+ * spatial broad phase in Canopy must flag exactly these edges.
+ */
+function bruteCross(list: Branch[]): Set<number> {
+  const boxes = list.map((q) => {
+    const r = q.r + 0.008;
+    return {
+      q,
+      x: Math.min(q.a.x, q.b.x) - r,
+      X: Math.max(q.a.x, q.b.x) + r,
+      y: Math.min(q.a.y, q.b.y) - r,
+      Y: Math.max(q.a.y, q.b.y) + r,
+      z: Math.min(q.a.z, q.b.z) - r,
+      Z: Math.max(q.a.z, q.b.z) + r,
+    };
+  });
+  const flagged = new Set<number>();
+  for (let i = 0; i < boxes.length; i++)
+    for (let k = i + 1; k < boxes.length; k++) {
+      const a = boxes[i],
+        b = boxes[k],
+        q = a.q,
+        j = b.q;
+      if (
+        a.X < b.x ||
+        b.X < a.x ||
+        a.Y < b.y ||
+        b.Y < a.y ||
+        a.Z < b.z ||
+        b.Z < a.z ||
+        q.par === j ||
+        j.par === q
+      )
+        continue;
+      const gap = 0.016 + q.r + j.r;
+      if (q.par === j.par && q.a.distanceToSquared(j.a) < gap * gap) continue;
+      if (distance2(q, j) < gap * gap) {
+        flagged.add(q.s.id);
+        flagged.add(j.s.id);
+      }
+    }
+  return flagged;
+}
 
 describe('Canopy', () => {
   it('does not mutate the tree state', () => {
@@ -97,6 +143,18 @@ describe('year-one terminal classification', () => {
     const live = new Canopy(f.after, spec).map.get(q!.s.id)!;
     const reloaded = new Canopy(Tree.restore(f.after), spec).map.get(q!.s.id)!;
     expect(reloaded.potential).toBe(live.potential);
+  });
+});
+
+describe('crossing detection', () => {
+  it('flags exactly the edges a full pairwise scan would', () => {
+    for (const spec of [specs.appleSpur, specs.appleMixed]) {
+      const { m } = plant(74129, spec, 8);
+      const expected = bruteCross(m.list);
+      expect(expected.size).toBeGreaterThan(0);
+      const actual = new Set(m.list.filter((b) => b.cross).map((b) => b.s.id));
+      expect(actual).toEqual(expected);
+    }
   });
 });
 
