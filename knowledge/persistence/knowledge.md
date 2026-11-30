@@ -17,7 +17,12 @@
   live tree. `UndoEntry.lost` are removed-subtree edges — absent from it.
 - Cross-validation therefore needs a `gone` set: lost ids must be absent from
   the tree and pairwise disjoint across entries; originals must not reference
-  an id an *earlier* entry lost (they may reference ids a *later* cut removed).
+  an id an _earlier_ entry lost (they may reference ids a _later_ cut removed).
+- Since the 2026-11 sim repair patch, `Tree.restore` starts an empty undo
+  history and `Tree.undo` rejects entries it did not record (LIFO, one
+  session and year). `Studio.restore` therefore adopts the persisted
+  `undoLog` as `[]` — the log is still validated at decode and written on
+  save, but it never crosses a reload.
 
 ## Decode boundary
 
@@ -26,7 +31,7 @@
   fresh start — an untrusted session is worse than none.
 - Registry lookups keyed by decoded ids must use `Object.hasOwn`:
   `forms['constructor']` and `caps['__proto__']` are truthy prototype values.
-- In `edgeErrors`, the edge's id must join `seen` only *after* its `p` check,
+- In `edgeErrors`, the edge's id must join `seen` only _after_ its `p` check,
   or a self-parent (`p` = own id) passes as a forward reference.
 - Edge ids must stay sorted-by-id; `Tree.undo` re-sorts when restoring lost
   edges, so the validator should enforce what the mutator guarantees.
