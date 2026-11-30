@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pct, signed } from '../util.js';
 import { caps as allCaps } from '../sim/caps.js';
+import { MAX_EDGES } from '../sim/limits.js';
 import { resolve, withForm } from '../sim/spec.js';
 import type { PracticeMode, TrainingSystem, TreeSpec } from '../sim/axes.js';
 import { Canopy } from '../sim/model.js';
@@ -130,7 +131,9 @@ export class Studio implements UiHooks {
 
   /** Continue a persisted session exactly where it left off. */
   private restore(s: Session) {
-    this.adopt(s.config, Tree.restore(s.tree), s.undoLog, s.renovationStart);
+    // Restore starts a new undo session: a bare UndoEntry[] from an earlier
+    // session proves no provenance against the restored tree.
+    this.adopt(s.config, Tree.restore(s.tree), [], s.renovationStart);
     this.applyPrefs(s.prefs);
     this.derive();
     this.scheduleSave();
@@ -398,7 +401,7 @@ export class Studio implements UiHooks {
         (spr
           ? `${spr} new watersprouts after pruning.`
           : 'No watersprout surge.') +
-        (this.tree.edges.length >= this.C.max ? ' Segment cap reached.' : '') +
+        (this.tree.edges.length >= MAX_EDGES ? ' Size limit reached.' : '') +
         (this.tree.stress > 0.4 ? ' Heavy crop reduced return bloom.' : ''),
       9500,
     );
