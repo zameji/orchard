@@ -399,6 +399,15 @@ export class Studio implements UiHooks {
   }
 
   onNext() {
+    // advance() refuses past MAX_EDGES; pre-check so every click reports
+    // the limit instead of only the one that crosses it.
+    if (this.tree.edges.length >= MAX_EDGES) {
+      this.ui.notice(
+        'Size limit reached. Undo, thin, or start a new tree to keep growing.',
+        7800,
+      );
+      return;
+    }
     this.cancelCut();
     this.ui.closeTab();
     const harvest = this.m,
