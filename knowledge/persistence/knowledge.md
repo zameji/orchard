@@ -39,6 +39,13 @@
   it and sets `base = removed + edge.len` — the only value validation
   accepts, equal to the recorded base except after the death-year rollover
   collapsed it to 0.
+- `Tree.restore` infers `spent` only from a living tip child, because main
+  never recorded the field. A save whose tip continuation was _removed_
+  (thinned or headed) is not reconstructable: `release` is set by cutting
+  any child, so "tip gone" and "apical never extended + lateral cut"
+  collapse to the same state. Accepted divergence — such a shoot may
+  classify terminal after reload where a post-patch live session carries
+  `spent`; fresh saves round-trip exactly.
 - Registry lookups keyed by decoded ids must use `Object.hasOwn`:
   `forms['constructor']` and `caps['__proto__']` are truthy prototype values.
 - In `edgeErrors`, the edge's id must join `seen` only _after_ its `p` check,
