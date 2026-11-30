@@ -25,7 +25,7 @@ export class Advisor {
       this.practice === 'renovate'
         ? `Renovation ${stage(year, this.renovationStart)}/3: ${
             [
-              'remove 3Ds first; leave major height changes for later',
+              'remove flagged wood first; leave major height changes for later',
               'thin crowding and competing uprights in stages',
               'renew aging fruiting zones and reassess height',
             ][stage(year, this.renovationStart) - 1]

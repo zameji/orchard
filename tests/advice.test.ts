@@ -38,9 +38,10 @@ describe('Advisor', () => {
   it('narrates renovation stages', () => {
     const text = new Advisor(specs.appleSpur, 'renovate', 5).guide(7);
     expect(text).toContain('Renovation 3/3');
-    expect(new Advisor(specs.appleSpur, 'renovate', 5).guide(5)).toContain(
-      'Renovation 1/3',
-    );
+    const first = new Advisor(specs.appleSpur, 'renovate', 5).guide(5);
+    expect(first).toContain('Renovation 1/3');
+    expect(first).toContain('flagged wood');
+    expect(first).not.toContain('3Ds');
     expect(new Advisor(specs.appleSpur, 'renovate', 5).guide(20)).toContain(
       'Renovation 3/3',
     );
