@@ -7,6 +7,7 @@ import {
   type Session,
 } from '../src/js/app/persist.js';
 import { CutPlanner } from '../src/js/sim/plan.js';
+import { Tree } from '../src/js/sim/tree.js';
 import { plant, specs } from './helpers.js';
 
 /** A session with one confirmed cut still inside its undo window. */
@@ -75,6 +76,18 @@ describe('encode/decode', () => {
     const s = session();
     s.tree.edges[1].p = 99999;
     expect(decodeSession(encodeSession(s))).toBeNull();
+  });
+
+  it('migrates a legacy year-1 whip saved with base 1', () => {
+    const s: Session = {
+      ...session(),
+      tree: { ...new Tree(99).snapshot(), base: 1 },
+      undoLog: [],
+    };
+    const out = decodeSession(encodeSession(s));
+    expect(out).not.toBeNull();
+    expect(out!.tree.base).toBe(out!.tree.edges[0].len);
+    expect(sessionErrors(out!)).toEqual([]);
   });
 
   it('rejects unregistered config axes and fields', () => {

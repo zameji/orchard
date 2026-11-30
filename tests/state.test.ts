@@ -53,6 +53,11 @@ describe('Tree.snapshot / Tree.restore', () => {
     expect(JSON.stringify(t)).toBe(before);
   });
 
+  it('migrates a legacy year-1 whip with base 1', () => {
+    const legacy = { ...new Tree(99).snapshot(), base: 1 };
+    expect(Tree.restore(legacy).base).toBe(legacy.edges[0].len);
+  });
+
   it('starts a new undo session on restore', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
     const q = m.list.find((x) => x.par && x.kids.length > 0)!;

@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three';
 import { DEG, GOLD, TAU, UP, V, clamp } from '../util.js';
 import { mulberry32, noise } from './random.js';
-import { checked, cloneState } from './state.js';
+import { checked, cloneState, normalizeTreeState } from './state.js';
 import { Canopy, modelOf } from './model.js';
 import { MAX_EDGES } from './limits.js';
 import type { TrainingForm, TreeSpec } from './axes.js';
@@ -127,18 +127,7 @@ export class Tree implements TreeState {
 
   /** Rebuild a tree from a snapshot; the state must pass `treeErrors`. */
   static restore(s: TreeState): Tree {
-    // The legacy constructor used 1 metre for an uncut first-year whip.
-    if (
-      s?.year === 1 &&
-      s.base === 1 &&
-      s.removed === 0 &&
-      Array.isArray(s.edges) &&
-      s.edges.length === 1 &&
-      s.edges[0]
-    ) {
-      s = { ...s, base: s.edges[0].len };
-    }
-    const copy = cloneState(checked(s));
+    const copy = cloneState(checked(normalizeTreeState(s)));
     // Recover consumed tips where they are observable in an old save.
     const byId = new Map(copy.edges.map((e) => [e.id, e]));
     for (const e of copy.edges) {

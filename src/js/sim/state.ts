@@ -25,6 +25,23 @@ export function cloneState(t: TreeState): TreeState {
   };
 }
 
+/**
+ * Lift known legacy shapes before validation: the pre-patch constructor
+ * left `base` at 1 metre for an uncut first-year whip.
+ */
+export function normalizeTreeState(t: TreeState): TreeState {
+  if (
+    t?.year === 1 &&
+    t.base === 1 &&
+    t.removed === 0 &&
+    Array.isArray(t.edges) &&
+    t.edges.length === 1 &&
+    t.edges[0]
+  )
+    return { ...t, base: t.edges[0].len };
+  return t;
+}
+
 export function edgeErrors(
   e: unknown,
   label: string,
