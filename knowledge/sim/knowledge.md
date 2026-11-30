@@ -18,6 +18,10 @@
   longer matches the live tree; `Grader.assess` additionally requires the
   branch, tree and preview to come from that same canopy and spec. Grade a
   branch under another form only by deriving that form's canopy fresh.
+- Replacing `spec` (form switch) or practice invalidates every held
+  `Canopy`: the host must re-derive immediately (`Studio.afterSpecChange`),
+  or `CutPlanner.plan` and `Tree.advance` refuse the next interaction with
+  'preview/spec mismatch' / 'tree or specification changed'.
 - `Tree.undo` is LIFO within one session and year: `#history` records each
   confirmed cut's key and is cleared by `advance`. `Tree.restore` validates
   through `checked()` and starts an empty history, so a persisted

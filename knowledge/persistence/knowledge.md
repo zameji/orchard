@@ -29,6 +29,10 @@
 - Validate once, at decode (`treeErrors`/`edgeErrors`/`sessionErrors`); past
   that line the data is trusted. Corrupt input warns and falls back to a
   fresh start — an untrusted session is worse than none.
+- Known legacy shapes are lifted _before_ validation (`normalizeTreeState`):
+  a year-1 whip saved with `base 1` gets `base = edges[0].len`. The lift
+  must run at the decode boundary — a validator that rejects the old shape
+  makes a migration inside `Tree.restore` unreachable.
 - Registry lookups keyed by decoded ids must use `Object.hasOwn`:
   `forms['constructor']` and `caps['__proto__']` are truthy prototype values.
 - In `edgeErrors`, the edge's id must join `seen` only _after_ its `p` check,
