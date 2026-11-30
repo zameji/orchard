@@ -483,13 +483,16 @@ export class Studio implements UiHooks {
     this.afterSpecChange();
   }
 
-  /** Rebuild the advisor and refresh guidance after a config change. */
+  /** Re-derive the model and advisor after a config change. */
   private afterSpecChange() {
+    // A preview was graded against the previous spec: drop it before the
+    // provenance contracts start rejecting plan/advance calls.
+    this.cancelCut();
     this.advisor = new Advisor(this.spec, this.practice, this.renovationStart);
     this.learning = true;
     this.ui.pressed('learn', true, 'Learn mode: On');
-    this.recommend();
-    this.hud();
+    this.m = new Canopy(this.tree, this.spec);
+    this.refresh();
   }
 
   onPan() {
