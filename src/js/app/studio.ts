@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pct, signed } from '../util.js';
-import { caps as allCaps } from '../sim/caps.js';
+import { allCaps } from '../sim/caps.js';
+import { MAX_EDGES } from '../sim/limits.js';
 import { resolve, withForm } from '../sim/spec.js';
 import type { PracticeMode, TrainingSystem, TreeSpec } from '../sim/axes.js';
 import { Canopy } from '../sim/model.js';
@@ -130,7 +131,9 @@ export class Studio implements UiHooks {
 
   /** Continue a persisted session exactly where it left off. */
   private restore(s: Session) {
-    this.adopt(s.config, Tree.restore(s.tree), s.undoLog, s.renovationStart);
+    // Restore starts a new undo session: a bare UndoEntry[] from an earlier
+    // session proves no provenance against the restored tree.
+    this.adopt(s.config, Tree.restore(s.tree), [], s.renovationStart);
     this.applyPrefs(s.prefs);
     this.derive();
     this.scheduleSave();
@@ -246,7 +249,6 @@ export class Studio implements UiHooks {
 
   private plant(c: Config, announce = true) {
     const tree = new Tree(c.seed);
-    tree.base = tree.edges[0].len;
     this.adopt(c, tree, [], c.start);
     for (let i = 1; i < c.start; i++)
       this.tree.advance(new Canopy(this.tree, this.spec), this.spec, this.C);
@@ -286,19 +288,15 @@ export class Studio implements UiHooks {
       );
       return;
     }
+    const c = this.planCut(q, at);
+    if (!c) return;
     this.ui.closeTab();
-    const c = new CutPlanner(this.tree, this.spec).plan(q, at);
-    c.grade = new Grader(this.tree, this.spec, this.practice).assess(
-      q,
-      c,
-      this.m,
-    );
     this.selected = c;
     this.treeMesh.paintWood(this.selected);
     this.redrawMarkers();
     this.ui.showPreview({
       title: at ? 'Heading · shorten shoot' : 'Thinning · branch collar',
-      score: c.grade.score + '/100 cut',
+      score: c.grade!.score + '/100 cut',
       why:
         (reason
           ? reason + ' '
@@ -309,6 +307,25 @@ export class Studio implements UiHooks {
       parts: this.formatParts(c.grade!.pts),
     });
     this.stage.viewport();
+  }
+
+  /**
+   * Plan and grade a cut; surface forkCut/assess refusals (protected stem,
+   * deadwood heading, stub too short) as a notice instead of a console error.
+   */
+  private planCut(q: Branch, at: number): CutPlan | null {
+    try {
+      const c = new CutPlanner(this.tree, this.spec).plan(q, at);
+      c.grade = new Grader(this.tree, this.spec, this.practice).assess(
+        q,
+        c,
+        this.m,
+      );
+      return c;
+    } catch (err) {
+      this.ui.notice(err instanceof Error ? err.message : String(err));
+      return null;
+    }
   }
 
   cancelCut() {
@@ -323,12 +340,17 @@ export class Studio implements UiHooks {
   confirmCut() {
     if (!this.selected) return;
     const c = this.selected;
-    this.undoLog.push({
-      removed: this.tree.removed,
-      originals: c.originals,
-      lost: c.lost,
-    });
-    this.tree.applyCut(c);
+    const removed = this.tree.removed;
+    try {
+      this.tree.applyCut(c);
+    } catch (err) {
+      // The preview no longer matches the tree; drop it and say why,
+      // like planCut does, instead of letting the throw reach the console.
+      this.cancelCut();
+      this.ui.notice(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    this.undoLog.push({ removed, originals: c.originals, lost: c.lost });
     this.m = c.model;
     this.selected = null;
     this.ui.hidePreview();
@@ -344,7 +366,16 @@ export class Studio implements UiHooks {
   undoCut() {
     if (!this.undoLog.length) return;
     this.cancelCut();
-    this.tree.undo(this.undoLog.pop()!);
+    // Peek before the call: a rejected entry has to stay in the log, or
+    // one failure would drain every later undo the same silent way.
+    const entry = this.undoLog[this.undoLog.length - 1];
+    try {
+      this.tree.undo(entry);
+    } catch (err) {
+      this.ui.notice(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    this.undoLog.pop();
     this.m = new Canopy(this.tree, this.spec);
     this.refresh();
     this.ui.notice(
@@ -381,6 +412,15 @@ export class Studio implements UiHooks {
   }
 
   onNext() {
+    // advance() refuses past MAX_EDGES; pre-check so every click reports
+    // the limit instead of only the one that crosses it.
+    if (this.tree.edges.length >= MAX_EDGES) {
+      this.ui.notice(
+        'Size limit reached. Undo, thin, or start a new tree to keep growing.',
+        7800,
+      );
+      return;
+    }
     this.cancelCut();
     this.ui.closeTab();
     const harvest = this.m,
@@ -398,7 +438,7 @@ export class Studio implements UiHooks {
         (spr
           ? `${spr} new watersprouts after pruning.`
           : 'No watersprout surge.') +
-        (this.tree.edges.length >= this.C.max ? ' Segment cap reached.' : '') +
+        (this.tree.edges.length >= MAX_EDGES ? ' Size limit reached.' : '') +
         (this.tree.stress > 0.4 ? ' Heavy crop reduced return bloom.' : ''),
       9500,
     );
@@ -480,13 +520,16 @@ export class Studio implements UiHooks {
     this.afterSpecChange();
   }
 
-  /** Rebuild the advisor and refresh guidance after a config change. */
+  /** Re-derive the model and advisor after a config change. */
   private afterSpecChange() {
+    // A preview was graded against the previous spec: drop it before the
+    // provenance contracts start rejecting plan/advance calls.
+    this.cancelCut();
     this.advisor = new Advisor(this.spec, this.practice, this.renovationStart);
     this.learning = true;
     this.ui.pressed('learn', true, 'Learn mode: On');
-    this.recommend();
-    this.hud();
+    this.m = new Canopy(this.tree, this.spec);
+    this.refresh();
   }
 
   onPan() {

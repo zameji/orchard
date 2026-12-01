@@ -35,3 +35,6 @@ export const caps: Record<CapsKey, Caps> = {
     leaves: 6,
   },
 };
+
+/** All display tiers, indexed by CapsKey. */
+export const allCaps = caps;

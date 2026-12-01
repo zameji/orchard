@@ -1,6 +1,13 @@
 import { caps } from '../sim/caps.js';
 import { resolve } from '../sim/spec.js';
-import { edgeErrors, isBool, isInt, isNum, treeErrors } from '../sim/state.js';
+import {
+  edgeErrors,
+  isBool,
+  isInt,
+  isNum,
+  normalizeTreeState,
+  treeErrors,
+} from '../sim/state.js';
 import type { TreeState, UndoEntry } from '../sim/types.js';
 import type { Config } from './ui.js';
 
@@ -57,9 +64,17 @@ export function decodeSession(raw: string): Session | null {
   const major = /^(\d+)\.\d+\.\d+$/.exec(String(e.version))?.[1];
   if (major !== SAVE_VERSION.split('.')[0])
     return warn(`saved session version ${String(e.version)} is not compatible`);
+  normalizeSession(e.session);
   const problems = sessionErrors(e.session);
   if (problems.length) return warn(problems.join('; '));
   return e.session as Session;
+}
+
+/** Lift legacy tree shapes so validation sees the migrated state. */
+function normalizeSession(s: unknown): void {
+  if (!s || typeof s !== 'object') return;
+  const c = s as Partial<Session>;
+  if (c.tree && typeof c.tree === 'object') c.tree = normalizeTreeState(c.tree);
 }
 
 /** Read the stored session; storage failures fall back to a fresh start. */

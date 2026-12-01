@@ -16,7 +16,7 @@ describe('Tree', () => {
     expect(e.born).toBe(1);
     expect(e.len).toBeGreaterThan(0.6);
     expect(e.len).toBeLessThan(0.75);
-    assertInvariants(t, caps.medium);
+    assertInvariants(t);
   });
 
   it('is seed-deterministic', () => {
@@ -30,10 +30,9 @@ describe('growth', () => {
     for (const spec of Object.values(specs))
       for (const seed of [1, 74129, 4294967295]) {
         const t = new Tree(seed);
-        t.base = t.edges[0].len;
         for (let y = 0; y < 8; y++) {
           t.advance(new Canopy(t, spec), spec, caps.medium);
-          assertInvariants(t, caps.medium);
+          assertInvariants(t);
         }
       }
   });
@@ -52,23 +51,23 @@ describe('growth', () => {
     expect(JSON.stringify(a.t.edges)).not.toBe(JSON.stringify(b.t.edges));
   });
 
-  it('respects the segment cap on a low tier', () => {
-    const t = new Tree(74129);
-    t.base = t.edges[0].len;
-    for (let y = 0; y < 12; y++)
-      t.advance(new Canopy(t, specs.appleSpur), specs.appleSpur, caps.low);
-    expect(t.edges.length).toBeLessThanOrEqual(caps.low.max);
-    assertInvariants(t, caps.low);
+  it('grows identically regardless of display quality tier', () => {
+    const a = plant(74129, specs.appleSpur, 5);
+    const b = plant(74129, specs.appleSpur, 5);
+    growYears(a.t, specs.appleSpur, 7, caps.low);
+    growYears(b.t, specs.appleSpur, 7, caps.ultra);
+    expect(JSON.stringify(a.t.edges)).toBe(JSON.stringify(b.t.edges));
+    assertInvariants(a.t);
   });
 
   it('matches golden metrics for the default planting card', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
     expect(t.year).toBe(5);
-    expect(t.edges.length).toBe(57);
-    expect(m.score).toBe(49);
-    expect(m.fruitCount).toBe(0);
-    expect(+m.height.toFixed(2)).toBe(2.89);
-    expect(+m.live.toFixed(3)).toBe(23.588);
+    expect(t.edges.length).toBe(58);
+    expect(m.score).toBe(53);
+    expect(m.fruitCount).toBe(5);
+    expect(+m.height.toFixed(2)).toBe(2.85);
+    expect(+m.live.toFixed(3)).toBe(24.133);
     expect(t.edges.length).toBeGreaterThan(4);
   });
 
@@ -76,19 +75,19 @@ describe('growth', () => {
     const { t } = plant(74129, specs.appleSpur, 5);
     const m = growYears(t, specs.appleSpur, 3);
     expect(t.year).toBe(8);
-    expect(t.edges.length).toBe(162);
-    expect(m.score).toBe(49);
-    expect(m.fruitCount).toBe(53);
-    expect(t.stress).toBe(0);
+    expect(t.edges.length).toBe(163);
+    expect(m.score).toBe(53);
+    expect(m.fruitCount).toBe(84);
+    expect(t.stress).toBeCloseTo(0.37060168532080334, 6);
   });
 
   it('keeps cherry and peach golden metrics', () => {
     const c = plant(74129, specs.cherrySweet, 5);
-    expect(c.m.score).toBe(51);
-    expect(c.m.fruitCount).toBe(3);
+    expect(c.m.score).toBe(53);
+    expect(c.m.fruitCount).toBe(13);
     const p = plant(74129, specs.peachRenewal, 5);
-    expect(p.m.score).toBe(62);
-    expect(p.m.fruitCount).toBe(41);
+    expect(p.m.score).toBe(58);
+    expect(p.m.fruitCount).toBe(47);
   });
 
   it('grows the selected form, not the habit default', () => {
@@ -125,7 +124,7 @@ describe('stress and regrowth', () => {
     expect(
       t.edges.filter((e) => e.role === 'sprout' && e.born === t.year),
     ).not.toHaveLength(0);
-    assertInvariants(t, caps.medium);
+    assertInvariants(t);
     expect(m.list.length).toBeGreaterThan(0);
   });
 });

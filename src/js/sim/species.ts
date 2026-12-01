@@ -1,7 +1,7 @@
 import type { Species, SpeciesId, SpeciesRender } from './axes.js';
 
 const stoneHeading =
-  'Heading stone fruit costs renewal wood and provokes upright regrowth. ';
+  'Shortening removes distal buds; compare the retained bearing sites and likely regrowth. ';
 
 /** Stem shape of large round fruit; each species only differs in hang. */
 const radialStem: Omit<SpeciesRender['fruitStem'], 'hang'> = {
@@ -21,7 +21,8 @@ export const speciesList: Species[] = [
     fruitDensity: 880,
     fruitDiameter: 0.074,
     fruitClusters: null,
-    headingAdvice: 'Heading trades terminal growth for upright regrowth. ',
+    headingAdvice:
+      'Shortening removes the original tip; response depends on vigor and retained wood. ',
     headingStructurePenalty: 0,
     render: {
       leafHue: 0.252,
@@ -45,7 +46,7 @@ export const speciesList: Species[] = [
     fruitDiameter: 0.024,
     fruitClusters: { base: 2, span: 3 },
     headingAdvice: stoneHeading,
-    headingStructurePenalty: 7,
+    headingStructurePenalty: 0,
     render: {
       leafHue: 0.302,
       leaf: { length: 0.091, widthRatio: 0.235 },
@@ -75,7 +76,7 @@ export const speciesList: Species[] = [
     fruitDiameter: 0.069,
     fruitClusters: null,
     headingAdvice: stoneHeading,
-    headingStructurePenalty: 7,
+    headingStructurePenalty: 0,
     render: {
       leafHue: 0.263,
       leaf: { length: 0.121, widthRatio: 0.13 },

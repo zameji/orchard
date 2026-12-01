@@ -7,6 +7,7 @@ import {
   type Session,
 } from '../src/js/app/persist.js';
 import { CutPlanner } from '../src/js/sim/plan.js';
+import { Tree } from '../src/js/sim/tree.js';
 import { plant, specs } from './helpers.js';
 
 /** A session with one confirmed cut still inside its undo window. */
@@ -75,6 +76,49 @@ describe('encode/decode', () => {
     const s = session();
     s.tree.edges[1].p = 99999;
     expect(decodeSession(encodeSession(s))).toBeNull();
+  });
+
+  it('migrates a legacy year-1 whip saved with base 1', () => {
+    const s: Session = {
+      ...session(),
+      tree: { ...new Tree(99).snapshot(), base: 1 },
+      undoLog: [],
+    };
+    const out = decodeSession(encodeSession(s));
+    expect(out).not.toBeNull();
+    expect(out!.tree.base).toBe(out!.tree.edges[0].len);
+    expect(sessionErrors(out!)).toEqual([]);
+  });
+
+  it('revives a legacy save whose rooted stem died after its last rollover', () => {
+    // Main's mortality had no rooted-stem guard, and a dead stem was the
+    // only edge left once every child had been thinned. The year after the
+    // death the ledger rolled to base 0.
+    const s: Session = { ...session(), undoLog: [] };
+    const root = s.tree.edges[0];
+    s.tree.edges = [{ ...root, dead: true }];
+    s.tree.base = 0;
+    s.tree.removed = 0;
+    const out = decodeSession(encodeSession(s));
+    expect(out).not.toBeNull();
+    expect(out!.tree.edges[0].dead).toBe(false);
+    expect(out!.tree.base).toBe(root.len);
+    expect(sessionErrors(out!)).toEqual([]);
+  });
+
+  it('keeps a dead-root save whose ledger still balances', () => {
+    // Died in the same year as its last rollover: base still holds the
+    // stem length, so the revival must not invent a new ledger.
+    const s: Session = { ...session(), undoLog: [] };
+    const root = s.tree.edges[0];
+    s.tree.edges = [{ ...root, dead: true }];
+    s.tree.base = root.len;
+    s.tree.removed = 0;
+    const out = decodeSession(encodeSession(s));
+    expect(out).not.toBeNull();
+    expect(out!.tree.edges[0].dead).toBe(false);
+    expect(out!.tree.base).toBe(root.len);
+    expect(sessionErrors(out!)).toEqual([]);
   });
 
   it('rejects unregistered config axes and fields', () => {

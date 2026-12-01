@@ -4,7 +4,7 @@ import type { TrainingForm, TrainingSystem } from './axes.js';
 export const forms: Record<TrainingSystem, TrainingForm> = {
   leader: {
     id: 'leader',
-    label: 'Central leader / spindle',
+    label: 'Central leader',
     openCenter: false,
     scaffoldAngleDeg: null,
     leaderLateralLen: 1.03,
@@ -22,7 +22,7 @@ export const forms: Record<TrainingSystem, TrainingForm> = {
         },
         {
           w: 3,
-          msg: 'Thin crowded upper wood to keep the spindle tapered.',
+          msg: 'Thin crowded upper wood to keep the crown tapered.',
           when: (q, m) => q.mid.y > m.height * 0.65 && q.light < 0.53,
         },
       ],

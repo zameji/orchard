@@ -41,16 +41,35 @@ describe('Tree.snapshot / Tree.restore', () => {
     ]);
   });
 
-  it('supports persisted undo entries after restore', () => {
+  it('undoes a confirmed cut within its session', () => {
     const { t, m } = plant(74129, specs.appleSpur, 5);
     const before = JSON.stringify(t);
+    const q = m.list.find((x) => x.par && x.kids.length > 0)!;
+    const removed = t.removed;
+    const c = new CutPlanner(t, specs.appleSpur).plan(q, 0);
+    t.applyCut(c);
+    expect(JSON.stringify(t)).not.toBe(before);
+    t.undo({ removed, originals: c.originals, lost: c.lost });
+    expect(JSON.stringify(t)).toBe(before);
+  });
+
+  it('migrates a legacy year-1 whip with base 1', () => {
+    const legacy = { ...new Tree(99).snapshot(), base: 1 };
+    expect(Tree.restore(legacy).base).toBe(legacy.edges[0].len);
+  });
+
+  it('starts a new undo session on restore', () => {
+    const { t, m } = plant(74129, specs.appleSpur, 5);
     const q = m.list.find((x) => x.par && x.kids.length > 0)!;
     const c = new CutPlanner(t, specs.appleSpur).plan(q, 0);
     const entry = { removed: t.removed, originals: c.originals, lost: c.lost };
     t.applyCut(c);
     const restored = Tree.restore(t.snapshot());
-    restored.undo(entry);
-    expect(JSON.stringify(restored)).toBe(before);
+    const after = JSON.stringify(restored);
+    expect(() => restored.undo(entry)).toThrow(
+      'undo must be the last confirmed cut',
+    );
+    expect(JSON.stringify(restored)).toBe(after);
   });
 });
 
@@ -78,13 +97,13 @@ describe('treeErrors', () => {
   });
 
   it('rejects non-positive and duplicate edge ids', () => {
-    expect(bad((t) => (t.edges[1].id = 0))).toContain('edges[1].id: 0');
-    expect(bad((t) => (t.edges[1].id = 1))).toContain('edges[1].id: 1');
+    expect(bad((t) => (t.edges[1].id = 0))).toContain('edges[1].id: invalid');
+    expect(bad((t) => (t.edges[1].id = 1))).toContain('edges[1].id: invalid');
   });
 
   it('rejects a parent that does not precede the child', () => {
-    expect(bad((t) => (t.edges[0].p = 7))).toContain('edges[0].p: 7');
-    expect(bad((t) => (t.edges[1].p = 2))).toContain('edges[1].p: 2');
+    expect(bad((t) => (t.edges[0].p = 7))).toContain('edges[0].p: invalid');
+    expect(bad((t) => (t.edges[1].p = 2))).toContain('edges[1].p: invalid');
   });
 
   it('rejects a self-parent even before its id joins the seen set', () => {
@@ -98,13 +117,15 @@ describe('treeErrors', () => {
         t.edges[1].id = t.edges[2].id;
         t.edges[2].id = a;
       }),
-    ).toContain('breaks the sorted-by-id order');
+    ).toContain('ids must increase');
   });
 
   it('rejects out-of-range geometry and length', () => {
-    expect(bad((t) => (t.edges[2].at = 0))).toContain('edges[2].at: 0');
-    expect(bad((t) => (t.edges[2].at = 1.2))).toContain('edges[2].at: 1.2');
-    expect(bad((t) => (t.edges[2].len = -1))).toContain('edges[2].len: -1');
+    expect(bad((t) => (t.edges[2].at = 0))).toContain('edges[2].at: invalid');
+    expect(bad((t) => (t.edges[2].at = 1.2))).toContain('edges[2].at: invalid');
+    expect(bad((t) => (t.edges[2].len = -1))).toContain(
+      'edges[2].len: invalid',
+    );
     expect(bad((t) => (t.edges[2].d = [1, NaN, 0]))).toContain('edges[2].d');
     expect(bad((t) => (t.edges[2].d = [0, 0, 0]))).toContain('edges[2].d');
     expect(bad((t) => (t.edges[2].d = [1, 2] as never))).toContain(
@@ -129,7 +150,7 @@ describe('treeErrors', () => {
     expect(bad((t) => (t.year = 0))).toContain('year');
     expect(bad((t) => (t.seed = -3))).toContain('seed');
     expect(bad((t) => (t.stress = NaN))).toContain('stress');
-    expect(bad((t) => (t.removed = Infinity))).toContain('removed');
+    expect(bad((t) => (t.removed = Infinity))).toContain('removal');
     expect(bad((t) => (t.base = -1))).toContain('base');
     expect(bad((t) => (t.nextId = 1.5))).toContain('nextId');
   });

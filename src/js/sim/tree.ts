@@ -1,7 +1,9 @@
 import type { Vector3 } from 'three';
 import { DEG, GOLD, TAU, UP, V, clamp } from '../util.js';
 import { mulberry32, noise } from './random.js';
-import { cloneState } from './state.js';
+import { checked, cloneState, normalizeTreeState } from './state.js';
+import { Canopy, modelOf } from './model.js';
+import { MAX_EDGES, NO_EVENT } from './limits.js';
 import type { TrainingForm, TreeSpec } from './axes.js';
 import type {
   Branch,
@@ -78,8 +80,25 @@ export class Tree implements TreeState {
   base: number;
   stress: number;
 
+  #tickets = new WeakMap<
+    TreeState,
+    { before: string; after: string; undo: string }
+  >();
+  #history: string[] = [];
+
+  private current(m: Model, spec?: TreeSpec): asserts m is Canopy {
+    if (
+      !(m instanceof Canopy) ||
+      (spec && spec !== m.spec) ||
+      m.stamp !== JSON.stringify(this.snapshot())
+    )
+      throw new Error('tree or specification changed: derive a fresh canopy');
+  }
+
   /** Plant a rooted leader stem; every tree starts as one annual extension. */
   constructor(seed: number) {
+    if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
+      throw new RangeError('use a uint32 seed');
     this.seed = seed;
     this.year = 1;
     this.nextId = 1;
@@ -98,6 +117,7 @@ export class Tree implements TreeState {
       false,
       1,
     );
+    this.base = this.edges[0].len;
   }
 
   /** Plain-data copy of the full state; safe to serialize. */
@@ -107,10 +127,19 @@ export class Tree implements TreeState {
 
   /** Rebuild a tree from a snapshot; the state must pass `treeErrors`. */
   static restore(s: TreeState): Tree {
-    return Object.assign(new Tree(s.seed), cloneState(s));
+    const copy = cloneState(checked(normalizeTreeState(s)));
+    // Recover consumed tips where they are observable in an old save:
+    // a living tip child marks its parent. Heading alone does not — `head`
+    // already records it, and inferring spent would rewrite the terminal
+    // classification of a saved heading cut.
+    const byId = new Map(copy.edges.map((e) => [e.id, e]));
+    for (const e of copy.edges) {
+      if (e.p && !e.fork && e.at === 1) byId.get(e.p)!.spent = true;
+    }
+    return Object.assign(new Tree(copy.seed), copy);
   }
 
-  append(
+  private append(
     p: number,
     at: number,
     d: Vector3,
@@ -126,20 +155,31 @@ export class Tree implements TreeState {
       at,
       d: d.normalize().toArray() as [number, number, number],
       len,
+      fullLen: len,
       role,
       order,
       fork,
       born,
       load: 0,
       dead: false,
-      head: -10,
-      release: -10,
+      head: NO_EVENT,
+      release: NO_EVENT,
     };
     this.edges.push(s);
     return s;
   }
 
-  advance(m: Model, spec: TreeSpec, caps: Caps): number {
+  advance(m: Model, spec: TreeSpec, _displayCaps: Caps): number {
+    this.current(m, spec);
+    if (this.edges.length >= MAX_EDGES)
+      throw new Error(
+        'Teaching-model size limit reached; undo, thin, or start a new tree.',
+      );
+    if (
+      this.year >= Number.MAX_SAFE_INTEGER ||
+      this.nextId > Number.MAX_SAFE_INTEGER - MAX_EDGES
+    )
+      throw new RangeError('state counter exhausted');
     const yr = this.year + 1,
       r = mulberry32((this.seed ^ Math.imul(yr, 0x9e3779b1)) >>> 0);
     const heavy =
@@ -154,7 +194,7 @@ export class Tree implements TreeState {
         order,
         fork,
         len,
-        priority: priority + r() * 0.8,
+        priority: priority + g.r() * 0.8,
       });
     };
     const taper = clamp(1 - 0.048 * Math.max(0, yr - 4), 0.36, 1);
@@ -175,19 +215,34 @@ export class Tree implements TreeState {
       taper,
     };
     this.extend(m, g);
+    g.r = mulberry32((this.seed ^ Math.imul(yr, 0x27d4eb2d)) >>> 0);
     if (heavy) this.surge(m, g);
-    const sprouts = this.allocate(want, capacity, caps, yr);
+    const sprouts = this.allocate(want, capacity, yr);
     this.restock(m, g);
+    this.#tickets = new WeakMap();
+    this.#history = [];
     return sprouts;
   }
 
   /** One pass per branch: mortality, then bids. Draws run in this order. */
   private extend(m: Model, g: Growth) {
     for (const q of m.list) {
-      const s = q.s;
+      const s = this.edges[q.i]; // m is detached; write only to the owned state
+      g.r = mulberry32(Math.floor(noise(this.seed, s.id, g.yr) * 0x100000000));
       s.load = q.fruits.length;
+      s.loadKg = q.fruits.reduce(
+        (kg, f) => kg + (Math.PI / 6) * f.d ** 3 * g.spec.species.fruitDensity,
+        0,
+      );
+      s.setLight = clamp(q.light);
       if (s.dead) continue;
-      if (q.age >= 2 && !q.kids.length && q.light < 0.34 && g.r() < 0.15) {
+      if (
+        s.p &&
+        q.age >= 2 &&
+        !q.kids.length &&
+        q.light < 0.34 &&
+        g.r() < 0.15
+      ) {
         s.dead = true;
         continue;
       }
@@ -205,7 +260,7 @@ export class Tree implements TreeState {
       0.76 +
         0.29 * q.light +
         0.14 * (released ? 1 : 0) -
-        0.035 * Math.min(4, s.load),
+        0.035 * Math.min(4, (s.loadKg ?? 0) / 0.18),
       0.63,
       1.17,
     );
@@ -215,7 +270,7 @@ export class Tree implements TreeState {
       return;
     }
     if (!young && !released && q.age > 2) return;
-    const ax = q.kids.some((k) => !k.s.fork && k.s.at > 0.95);
+    const ax = !!s.spent || q.kids.some((k) => !k.s.fork && k.s.at > 0.95);
     this.extensionBid(q, s, g, ext, young, released, ax);
     this.lateralBids(q, s, g, ext, young, released, ax);
   }
@@ -259,7 +314,7 @@ export class Tree implements TreeState {
     if (
       !ax &&
       mayExtend &&
-      !(g.form.openCenter && q === g.rooted) &&
+      !(g.form.openCenter && leader) &&
       q.b.y < 5.9 &&
       (leader || scaf || g.r() < (1 - floral) * (0.48 + 0.52 * q.light))
     ) {
@@ -369,12 +424,19 @@ export class Tree implements TreeState {
     const c = m.list
       .filter(
         (q) =>
-          !q.s.dead && q.age >= 1 && q.s.order <= 2 && q.s.head !== this.year,
+          !this.edges[q.i].dead &&
+          q.age >= 1 &&
+          q.s.order <= 2 &&
+          q.s.head !== this.year,
       )
       .sort((a, b) => b.r - a.r);
     const count = Math.min(
       c.length,
-      Math.ceil((3 + g.yr * 0.38) * g.spec.cultivar.headingResponse),
+      Math.ceil(
+        (3 + g.yr * 0.38) *
+          g.spec.cultivar.headingResponse *
+          clamp((this.removed / this.base - g.spec.species.budget) / 0.2),
+      ),
     );
     for (let j = 0; j < count; j++) {
       const q = c[j],
@@ -393,13 +455,17 @@ export class Tree implements TreeState {
   }
 
   /** Award the winning bids within the extension budget. */
-  private allocate(want: Bid[], capacity: number, caps: Caps, yr: number) {
+  private allocate(want: Bid[], capacity: number, yr: number) {
     want.sort((a, b) => b.priority - a.priority);
-    const slots = Math.max(0, Math.min(caps.max - this.edges.length, capacity));
+    const slots = Math.max(
+      0,
+      Math.min(MAX_EDGES - this.edges.length, capacity),
+    );
     const allocation = clamp(capacity / Math.max(1, want.length), 0.77, 1.04);
     let sprouts = 0;
     for (let i = 0; i < Math.min(want.length, slots); i++) {
       const w = want[i];
+      if (!w.fork && w.at === 1) this.edges[w.q.i].spent = true;
       this.append(
         w.q.s.id,
         w.at,
@@ -430,6 +496,18 @@ export class Tree implements TreeState {
    * cut are lost; lower attachments are reparameterized in place.
    */
   forkCut(q: Branch, at: number): CutFork {
+    const m = modelOf(q);
+    this.current(m);
+    if (!q.s.p)
+      throw new RangeError('rooted stem is protected in this exercise');
+    if (!Number.isFinite(at) || at < 0 || at >= 1)
+      throw new RangeError(
+        'use 0 for thinning, or a retained fraction strictly between 0 and 1',
+      );
+    if (at > 0 && (q.s.dead || q.s.len * at < 0.015))
+      throw new RangeError(
+        'thin deadwood or a stub shorter than 1.5 cm at its union',
+      );
     const ids = new Set<number>(),
       stack = at === 0 ? [q] : q.kids.filter((k) => k.s.at >= at);
     while (stack.length) {
@@ -450,18 +528,35 @@ export class Tree implements TreeState {
       let next = s;
       if (s.id === q.s.id && at > 0) {
         if (!s.dead) length += s.len * (1 - at);
-        next = { ...s, len: s.len * at, head: this.year, load: s.load * at };
-      } else if (at > 0 && s.p === q.s.id) next = { ...s, at: s.at / at };
-      else if (at === 0 && s.id === q.s.p) next = { ...s, release: this.year };
+        next = {
+          ...s,
+          fullLen: s.fullLen ?? s.len,
+          len: s.len * at,
+          spent: s.spent,
+          head: this.year,
+          load: s.load * at,
+          loadKg: s.loadKg === undefined ? undefined : s.loadKg * at,
+        };
+      } else if (at > 0 && s.p === q.s.id) {
+        next = { ...s, at: s.at / at };
+      } else if (at === 0 && s.id === q.s.p) {
+        next = { ...s, release: this.year, spent: s.spent || !q.s.fork };
+      }
+      // Legacy states lack induction light. Freeze the pre-cut estimate
+      // before changing geometry. Unborn future sites don't need a value.
+      if (next.setLight === undefined && m.map.get(s.id)!.age >= 1)
+        next = { ...next, setLight: clamp(m.map.get(s.id)!.light) };
       if (next !== s) originals.push(s);
       edges.push(next);
     }
-    return {
-      ids,
-      length,
-      lost,
-      originals,
-      after: {
+    const copy = (s: Edge): Edge => ({ ...s, d: [...s.d] as Edge['d'] });
+    const undo = {
+      removed: this.removed,
+      originals: originals.map(copy),
+      lost: lost.map(copy),
+    };
+    const after = cloneState(
+      checked({
         seed: this.seed,
         year: this.year,
         nextId: this.nextId,
@@ -469,29 +564,78 @@ export class Tree implements TreeState {
         removed: this.removed + length,
         base: this.base,
         stress: this.stress,
-      },
-    };
+      }),
+    );
+    this.#tickets.set(after, {
+      before: m.stamp,
+      after: JSON.stringify(after),
+      undo: undoKey(undo),
+    });
+    return { ids, length, originals: undo.originals, lost: undo.lost, after };
   }
 
   /** Adopt the hypothetical state of a confirmed cut. */
   applyCut(plan: CutPlan): void {
-    this.year = plan.after.year;
-    this.nextId = plan.after.nextId;
-    this.edges = plan.after.edges;
-    this.removed = plan.after.removed;
-    this.base = plan.after.base;
-    this.stress = plan.after.stress;
+    const k = this.#tickets.get(plan.after);
+    if (
+      !k ||
+      k.before !== JSON.stringify(this.snapshot()) ||
+      k.after !== JSON.stringify(plan.after) ||
+      k.undo !==
+        undoKey({
+          removed: this.removed,
+          originals: plan.originals,
+          lost: plan.lost,
+        })
+    )
+      throw new Error('expired or edited preview; preview this cut again');
+    Object.assign(this, cloneState(checked(plan.after)));
+    this.#tickets = new WeakMap();
+    this.#history.push(k.undo);
   }
 
   /** Restore the reworked and lost edges recorded before a cut. */
   undo(entry: UndoEntry): void {
+    if (
+      !this.#history.length ||
+      this.#history[this.#history.length - 1] !== undoKey(entry)
+    )
+      throw new Error(
+        'undo must be the last confirmed cut of this session and year',
+      );
     const map = new Map(
       entry.originals.map((s) => [s.id, s] as [number, Edge]),
     );
-    this.edges = this.edges
+    const edges = this.edges
       .map((s) => map.get(s.id) || s)
       .concat(entry.lost)
       .sort((a, b) => a.id - b.id);
-    this.removed = entry.removed;
+    const prev = { ...this.snapshot(), edges, removed: entry.removed };
+    Object.assign(this, cloneState(checked(prev)));
+    this.#history.pop();
+    this.#tickets = new WeakMap();
   }
+}
+
+function undoKey(u: UndoEntry) {
+  const row = (s: Edge) => [
+    s.id,
+    s.p,
+    s.at,
+    s.d,
+    s.len,
+    s.role,
+    s.order,
+    s.fork,
+    s.born,
+    s.load,
+    s.dead,
+    s.head,
+    s.release,
+    s.loadKg,
+    s.fullLen,
+    s.spent,
+    s.setLight,
+  ];
+  return JSON.stringify([u.removed, u.originals.map(row), u.lost.map(row)]);
 }

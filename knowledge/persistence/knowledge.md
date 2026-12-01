@@ -17,16 +17,38 @@
   live tree. `UndoEntry.lost` are removed-subtree edges — absent from it.
 - Cross-validation therefore needs a `gone` set: lost ids must be absent from
   the tree and pairwise disjoint across entries; originals must not reference
-  an id an *earlier* entry lost (they may reference ids a *later* cut removed).
+  an id an _earlier_ entry lost (they may reference ids a _later_ cut removed).
+- Since the 2026-11 sim repair patch, `Tree.restore` starts an empty undo
+  history and `Tree.undo` rejects entries it did not record (LIFO, one
+  session and year). `Studio.restore` therefore adopts the persisted
+  `undoLog` as `[]` — the log is still validated at decode and written on
+  save, but it never crosses a reload.
 
 ## Decode boundary
 
 - Validate once, at decode (`treeErrors`/`edgeErrors`/`sessionErrors`); past
   that line the data is trusted. Corrupt input warns and falls back to a
   fresh start — an untrusted session is worse than none.
+- Known legacy shapes are lifted _before_ validation (`normalizeTreeState`):
+  a year-1 whip saved with `base 1` gets `base = edges[0].len`. The lift
+  must run at the decode boundary — a validator that rejects the old shape
+  makes a migration inside `Tree.restore` unreachable.
+- Pre-patch mortality had no rooted-stem guard, so a legacy save can carry
+  a dead stem: dying required a childless branch, so a dead root is always
+  the single remaining edge (dead trees grow no children). The lift revives
+  it and sets `base = removed + edge.len` — the only value validation
+  accepts, equal to the recorded base except after the death-year rollover
+  collapsed it to 0.
+- `Tree.restore` infers `spent` only from a living tip child, because main
+  never recorded the field. A save whose tip continuation was _removed_
+  (thinned or headed) is not reconstructable: `release` is set by cutting
+  any child, so "tip gone" and "apical never extended + lateral cut"
+  collapse to the same state. Accepted divergence — such a shoot may
+  classify terminal after reload where a post-patch live session carries
+  `spent`; fresh saves round-trip exactly.
 - Registry lookups keyed by decoded ids must use `Object.hasOwn`:
   `forms['constructor']` and `caps['__proto__']` are truthy prototype values.
-- In `edgeErrors`, the edge's id must join `seen` only *after* its `p` check,
+- In `edgeErrors`, the edge's id must join `seen` only _after_ its `p` check,
   or a self-parent (`p` = own id) passes as a forward reference.
 - Edge ids must stay sorted-by-id; `Tree.undo` re-sorts when restoring lost
   edges, so the validator should enforce what the mutator guarantees.
